@@ -1,0 +1,694 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evergreen · 3D Christmas Card Studio</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/great-vibes@5/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/cinzel@5/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/cormorant-garamond@5/latin-400.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--green:#0f2a20;--panel:#14362a;--gold:#d4b777;--ivory:#f6f0e1;--wine:#6e1f2b}
+body{height:100dvh;display:flex;flex-direction:column;background:var(--green);color:var(--ivory);font:15px/1.4 'Cormorant Garamond',Georgia,serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit;background:#ffffff0d;border:1px solid #d4b77755;border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button:hover,button.on{border-color:var(--gold);background:#d4b77726}button:disabled{opacity:.35;cursor:default}
+.gold{background:var(--gold);color:var(--green);font-weight:700}.gold:hover{background:#e6cc91}
+option{background:var(--panel)}input[type=color]{padding:0;width:44px;height:30px}input[type=range]{width:100%;accent-color:var(--gold);padding:0;border:0}
+header{display:flex;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid #d4b77744;flex-wrap:wrap;flex:none}
+header b{font:600 20px Cinzel,serif;color:var(--gold);white-space:nowrap}header span{flex:1}header button{white-space:nowrap}#name{width:200px;min-width:110px}
+main{flex:1;display:grid;grid-template-columns:260px 1fr 270px;min-height:0}
+aside{background:var(--panel);overflow-y:auto;padding:10px}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:12px}
+#stage{position:relative;min-width:0;min-height:0;background:radial-gradient(ellipse at 50% 40%,#5d2430,#1a0d10 75%)}
+#view{position:absolute;inset:0}#view canvas{display:block;touch-action:none;cursor:grab}
+#hint{position:absolute;top:8px;width:100%;text-align:center;opacity:.6;font-size:13px;pointer-events:none}
+#bar{position:absolute;bottom:12px;left:0;right:0;display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
+#bar button{backdrop-filter:blur(6px);background-color:#0f2a20cc}#bar .gold{background-color:var(--gold)}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.grid button{padding:4px;aspect-ratio:1;font-size:11px}.grid img{width:100%;height:75%}
+.list{display:flex;flex-direction:column;gap:6px}.list button{text-align:left}
+.swatch{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:8px;vertical-align:-2px;border:1px solid var(--gold)}
+h4{font:600 12px Cinzel,serif;color:var(--gold);letter-spacing:.08em;margin:14px 0 6px;text-transform:uppercase}
+label{display:block;margin:6px 0}label>input:not([type=color]):not([type=range]),label>select,textarea{width:100%}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+dialog{margin:auto;background:var(--panel);color:inherit;border:1px solid var(--gold);border-radius:12px;padding:20px;width:min(440px,92vw)}dialog::backdrop{background:#000a}
+dialog img{max-height:200px;display:block;margin:8px auto;box-shadow:0 8px 24px #0008}
+#toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:var(--ivory);color:var(--green);padding:8px 18px;border-radius:20px;z-index:9;text-align:center}#toast:empty{display:none}
+body.preview header,body.preview aside,body.viewer header,body.viewer aside{display:none}
+body.preview main,body.viewer main{grid-template-columns:1fr}body.viewer [data-a=preview]{display:none}
+@media(max-width:900px){main{grid-template-columns:1fr 1fr;grid-template-rows:56dvh 1fr}#stage{grid-column:1/-1;grid-row:1}
+body.preview main,body.viewer main{grid-template-rows:1fr}body.preview #stage,body.viewer #stage{grid-column:1}#hint{font-size:11px}header b{font-size:16px}header button{padding:4px 8px}}
+</style></head><body>
+<header><b>❦ Evergreen</b><input id="name" aria-label="Project name"><span></span>
+<button data-a="undo">↶ Undo</button><button data-a="redo">↷ Redo</button><button data-a="preview">Preview</button><button data-a="share">Share</button><button data-a="download" class="gold">Download</button></header>
+<main>
+<aside id="left"><nav><button data-tab="templates">Templates</button><button data-tab="sides">Sides</button><button data-tab="decor">Decorate</button><button data-tab="envelope">Envelope</button></nav><div id="pane"></div></aside>
+<section id="stage"><div id="view"></div><p id="hint">Drag to rotate · scroll or pinch to zoom · drag an item to move it</p>
+<div id="bar"><button data-a="back" title="Previous step">‹</button><button data-a="next" class="gold" id="next"></button><button data-a="flip">⟲ Flip</button><button data-a="zoomout">−</button><button data-a="zoomin">+</button><button data-a="reset">Reset view</button></div></section>
+<aside id="props"></aside></main>
+<dialog id="dlg"></dialog><div id="toast" role="status">Loading studio…</div>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3/dist/jszip.min.js"></script>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js'; window.THREE = THREE;
+// Optional services. Leave blank to use the no-backend fallbacks (see README.md).
+window.CONFIG = {
+  firebase: { projectId: '', apiKey: '' },                     // short, persistent share links
+  emailjs: { serviceId: '', templateId: '', publicKey: '' },   // real email sending
+  publicUrl: ''                                                // where this site is hosted, e.g. https://you.github.io/evergreen/
+};
+
+// All artwork and the single surface renderer used by both the 3D textures and every export.
+const range = n => [...Array(n).keys()];
+const svg = (body, defs = '') => `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 100 100"><defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fbeab0"/><stop offset=".5" stop-color="#c79a45"/><stop offset="1" stop-color="#8a6424"/></linearGradient>
+<linearGradient id="p" x2="0" y2="1"><stop stop-color="#2f6b48"/><stop offset="1" stop-color="#0d3322"/></linearGradient>
+<radialGradient id="r" cx=".35" cy=".3"><stop stop-color="#e2505c"/><stop offset="1" stop-color="#6e0f1d"/></radialGradient>${defs}</defs>${body}</svg>`;
+const dot = (x, y, r, f = 'url(#r)') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`;
+const leaf = (x, y, a, s, f) => `<path transform="translate(${x} ${y}) rotate(${a}) scale(${s})" d="M0 0Q5-7 14 0Q5 7 0 0Z" fill="${f}"/>`;
+const holly = (x, y, a, s) => `<g transform="translate(${x} ${y}) rotate(${a}) scale(${s})"><path d="M0 0Q6-4 8-13Q13-7 19-12Q22-5 31-7Q29 0 36 4Q27 6 27 13Q20 8 16 14Q11 7 3 10Q6 4 0 0Z" fill="url(#p)" stroke="#d4b777" stroke-width=".4"/><path d="M1 1L33 3" stroke="#8fb79a" stroke-width=".7"/></g>`;
+const bow = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})" fill="url(#r)" stroke="#e8cb85" stroke-width=".8"><path d="M0 0L-12 30L-6 27L-2 32L3 2ZM0 0L12 30L6 27L2 32L-3 2Z"/><path d="M0 0C-30-24-40 8 0 4C40 8 30-24 0 0Z"/><rect x="-5" y="-4" width="10" height="11" rx="3"/></g>`;
+const flake = range(6).map(i => `<path transform="rotate(${i * 60} 50 50)" d="M50 50V8M50 22l-9-8M50 22l9-8M50 36l-7-6M50 36l7-6"/>`).join('');
+
+const DECOR = {
+  tree: ['Tree', svg(`<rect x="44" y="82" width="12" height="14" fill="#6b4526"/>${[[30, 86, 40], [20, 64, 33], [8, 44, 25]].map(([t, b, w]) =>
+    `<path d="M50 ${t}L${50 + w} ${b}Q50 ${b + 8} ${50 - w} ${b}Z" fill="url(#p)"/><path d="M${50 - w * .7} ${b - 6}Q50 ${b + 3} ${50 + w * .7} ${b - 9}" stroke="url(#g)" stroke-width="1.6" fill="none"/>`).join('')}${[[34, 78], [62, 74], [48, 58], [60, 50], [40, 40], [53, 30], [70, 82]].map(p => dot(...p, 2.8)).join('')}<path d="M50 1l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z" fill="url(#g)"/>`)],
+  santa: ['Santa', svg(`<path d="M14 96Q18 66 50 62Q82 66 86 96Z" fill="url(#r)"/><circle cx="50" cy="42" r="19" fill="#efbd9b"/><path d="M28 36Q34 2 66 10Q84 16 86 40L70 28L72 36Z" fill="url(#r)"/><rect x="27" y="28" width="46" height="10" rx="5" fill="#fff"/>${dot(85, 43, 7, '#fff')}<path d="M30 46Q20 62 32 68Q32 80 44 78Q50 92 58 78Q70 80 68 68Q80 62 70 46Q62 56 50 53Q38 56 30 46Z" fill="#fbfaf6" stroke="#d9d5cc"/><path d="M50 53Q42 62 33 56Q42 48 50 53Q58 48 67 56Q58 62 50 53Z" fill="#fff" stroke="#d9d5cc"/>${dot(42, 43, 2.2, '#27201c')}${dot(58, 43, 2.2, '#27201c')}${dot(50, 49, 4, '#dd8f7c')}`)],
+  reindeer: ['Reindeer', svg(`<g stroke="#8a6436" stroke-width="4" fill="none" stroke-linecap="round"><path d="M38 34Q22 26 22 6M25 22L12 16M23 13l8-7M62 34Q78 26 78 6M75 22l13-6M77 13l-8-7"/></g><ellipse cx="28" cy="43" rx="12" ry="6" transform="rotate(25 28 43)" fill="#8a5a33"/><ellipse cx="72" cy="43" rx="12" ry="6" transform="rotate(-25 72 43)" fill="#8a5a33"/><path d="M34 36Q50 24 66 36Q72 58 62 78Q50 92 38 78Q28 58 34 36Z" fill="#9c6b3f"/><ellipse cx="50" cy="73" rx="14" ry="12" fill="#d9b78f"/>${dot(41, 52, 3, '#1c130d')}${dot(59, 52, 3, '#1c130d')}${dot(50, 71, 7)}<path d="M31 84Q50 96 69 84" stroke="url(#r)" stroke-width="5" fill="none"/>${dot(50, 93, 5, 'url(#g)')}`)],
+  snowflake: ['Snowflake', svg(`<g stroke="#fff" stroke-width="3.6" stroke-linecap="round">${flake}</g><g stroke="#8fb4cf" stroke-width="1">${flake}</g>`)],
+  star: ['Star', svg(`<path d="M50 4L61 36L96 37L68 58L79 93L50 72L21 93L32 58L4 37L39 36Z" fill="url(#g)"/><path d="M50 4V72L21 93L32 58L4 37L39 36Z" fill="#fff" opacity=".2"/>`)],
+  bells: ['Bells', svg(`${[[-18, 34], [18, 66]].map(([a, x]) => `<g transform="rotate(${a} ${x} 52)"><path d="M${x - 24} 72Q${x - 14} 66 ${x - 15} 48Q${x - 13} 28 ${x} 28Q${x + 13} 28 ${x + 15} 48Q${x + 14} 66 ${x + 24} 72Z" fill="url(#g)"/>${dot(x, 78, 6, '#8a6424')}</g>`).join('')}${holly(50, 24, 190, .8)}${holly(50, 24, -10, .8)}${bow(50, 22, .6)}`)],
+  lights: ['Lights', svg(`<path d="M0 30Q25 62 50 36T100 34" stroke="#1d3b29" stroke-width="2" fill="none"/>${[[10, 40, '#e2505c'], [24, 47, '#f3c552'], [38, 45, '#4c9a6a'], [52, 36, '#4c86b8'], [66, 41, '#e2505c'], [80, 45, '#f3c552'], [93, 39, '#4c9a6a']].map(([x, y, c]) => `${dot(x, y + 10, 11, c + '33')}<rect x="${x - 3}" y="${y}" width="6" height="5" fill="#c79a45"/><ellipse cx="${x}" cy="${y + 12}" rx="5" ry="8" fill="${c}"/>${dot(x - 2, y + 9, 1.5, '#fff')}`).join('')}`)],
+  candle: ['Candle', svg(`${dot(50, 22, 21, '#ffd97a44')}<path d="M50 6Q63 24 50 34Q37 24 50 6Z" fill="#f6a832"/><path d="M50 18Q56 28 50 33Q44 28 50 18Z" fill="#fff3b8"/><rect x="39" y="34" width="22" height="52" rx="3" fill="url(#r)"/><path d="M39 36h22v8q-4 9-6-1-5 10-8 0-4 6-8-2z" fill="#e8737c"/><ellipse cx="50" cy="88" rx="30" ry="7" fill="url(#g)"/>${holly(48, 82, 188, .7)}${holly(52, 82, -8, .7)}${dot(45, 83, 4)}${dot(55, 84, 4)}`)],
+  wreath: ['Wreath', svg(range(84).map(i => { const a = i / 42 * Math.PI, r = 34 + (i % 3 - 1) * 5; return leaf(50 + r * Math.cos(a), 50 + r * Math.sin(a), i / 42 * 180 + 90 + (i % 5) * 14 - 28, .95, ['#1f5a3a', '#2f7049', '#12402a'][i % 3]) }).join('') + range(9).map(i => dot(50 + 34 * Math.cos(i * .7), 50 + 34 * Math.sin(i * .7), 2.8)).join('') + bow(50, 80, .55))],
+  gift: ['Gift', svg(`<rect x="16" y="46" width="68" height="46" fill="url(#p)"/><rect x="11" y="33" width="78" height="15" fill="#2f6b48"/><path d="M16 48h68v5H16z" fill="#0004"/><rect x="43" y="33" width="14" height="59" fill="url(#g)"/>${bow(50, 30, .65)}`)],
+  holly: ['Holly', svg(`${holly(50, 52, 195, 1.15)}${holly(50, 52, -15, 1.15)}${holly(50, 50, -95, 1)}${dot(46, 52, 6)}${dot(56, 54, 6)}${dot(51, 62, 6)}`)],
+  ribbon: ['Ribbon', svg(bow(50, 40, 1.45))],
+  globe: ['Snow globe', svg(`<circle cx="50" cy="44" r="38" fill="url(#s)"/><path d="M15 58Q35 48 55 60T86 56Q76 82 50 82T15 58Z" fill="#fff"/>${[[36, 62, 1], [60, 60, 1.4]].map(([x, y, s]) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0-26L9-12H4L12 0H-12L-4-12H-9Z" fill="url(#p)"/>`).join('')}${range(22).map(i => dot(20 + i * 37 % 60, 14 + i * 23 % 50, .9, '#fff')).join('')}<path d="M22 34Q28 16 46 11" stroke="#fff" stroke-width="3" fill="none" opacity=".7"/><path d="M22 75h56l8 20H14Z" fill="url(#r)"/><path d="M22 75h56l2 5H20Z" fill="url(#g)"/>`, '<radialGradient id="s"><stop stop-color="#cfe6f2"/><stop offset="1" stop-color="#4b7896"/></radialGradient>')],
+  stamp: ['Stamp', svg(`<rect x="8" y="4" width="84" height="92" fill="#fbf7ea"/><rect x="15" y="11" width="70" height="78" fill="url(#p)"/><path d="M50 22L68 48H58L73 70H27L42 48H32Z" fill="url(#g)"/>${range(9).map(i => dot(8 + i * 10.5, 4, 3, '#8d8676') + dot(8 + i * 10.5, 96, 3, '#8d8676') + dot(8, 4 + i * 11.5, 3, '#8d8676') + dot(92, 4 + i * 11.5, 3, '#8d8676')).join('')}<text x="50" y="84" font-size="9" text-anchor="middle" fill="#f6f0e1" font-family="serif">NOËL</text>`)]
+};
+const uri = s => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s);
+const IMG = {};
+const loadArt = () => Promise.all(Object.entries(DECOR).map(([k, [, s]]) => { IMG[k] = new Image(); IMG[k].src = uri(s); return IMG[k].decode() }));
+
+const FONTS = ['Cormorant Garamond', 'Cinzel', 'Great Vibes'];
+const PATTERNS = ['none', 'snow', 'stars', 'stripes', 'damask', 'plaid', 'fibres', 'night scene'];
+const BORDERS = ['none', 'double', 'corners', 'stitch', 'dots'];
+const rand = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647;
+
+const grain = (() => { const c = document.createElement('canvas'), x = c.getContext('2d'), r = rand(7); c.width = c.height = 256;
+  for (let i = 0; i < 9000; i++) { x.fillStyle = r() > .5 ? '#ffffff14' : '#00000012'; x.fillRect(r() * 256, r() * 256, 1 + r() * 2, 1) } return c })();
+
+// Gold gradient; deeper tones on light paper so foil lettering stays readable.
+function foil(c, W, H, x = 0, y = 0, light) {
+  const g = c.createLinearGradient(x, y, x + W, y + H);
+  (light ? ['#6b4a12', '#a97c2c', '#73521a', '#b4883a', '#63430f'] : ['#c79a45', '#f7e3a1', '#d1a752', '#fff0bd', '#c89c48']).forEach((v, i) => g.addColorStop(i / 4, v));
+  return g;
+}
+
+function pattern(c, name, W, H) {
+  const r = rand(11), u = W / 100, put = (k, x, y, s) => c.drawImage(IMG[k], x - s / 2, y - s / 2, s, s);
+  c.save();
+  if (name === 'snow') { c.fillStyle = '#fff'; for (let i = 0; i < 180; i++) { c.globalAlpha = .25 + r() * .6; c.beginPath(); c.arc(r() * W, r() * H, (.2 + r() * .7) * u, 0, 7); c.fill() } }
+  if (name === 'stars') for (let i = 0; i < 50; i++) { c.globalAlpha = .55; put('star', r() * W, r() * H, (1.5 + r() * 3) * u) }
+  if (name === 'stripes' || name === 'plaid') { c.fillStyle = name === 'plaid' ? '#00000030' : '#d4b77722';
+    for (let x = 0; x < W; x += 14 * u) c.fillRect(x, 0, 6 * u, H);
+    if (name === 'plaid') { for (let y = 0; y < H; y += 14 * u) c.fillRect(0, y, W, 6 * u); c.strokeStyle = '#d4b77755'; c.lineWidth = u / 3; for (let x = 10 * u; x < W; x += 14 * u) c.strokeRect(x, -u, 0, H + u) } }
+  if (name === 'damask') { c.globalAlpha = .13; for (let y = 0, j = 0; y < H + 20 * u; y += 14 * u, j++) for (let x = j % 2 * 10 * u; x < W + 10 * u; x += 20 * u) put('snowflake', x, y, 11 * u) }
+  if (name === 'fibres') { c.strokeStyle = '#4a2f1544'; for (let i = 0; i < 1600; i++) { const x = r() * W, y = r() * H; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (r() - .5) * 3 * u, y + (r() - .5) * u); c.stroke() } }
+  if (name === 'night scene') {
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#081533'); g.addColorStop(.65, '#35628a'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    pattern(c, 'snow', W, H * .65); c.shadowColor = '#fff6cc'; c.shadowBlur = 8 * u; c.fillStyle = '#fff3c4'; c.beginPath(); c.arc(W * .8, H * .34, 7 * u, 0, 7); c.fill(); c.shadowBlur = 0;
+    [['#9fc0d8', .66], ['#cfe1ee', .74], ['#f7fbff', .83]].forEach(([col, y], i) => { c.fillStyle = col; c.beginPath(); c.moveTo(0, H * y); c.bezierCurveTo(W * .3, H * (y - .1 + i * .06), W * .7, H * (y + .08 - i * .05), W, H * (y - .02)); c.lineTo(W, H); c.lineTo(0, H); c.fill() });
+  }
+  c.restore();
+}
+
+function border(c, name, W, H) {
+  const u = W / 100, m = 4.5 * u;
+  c.save(); c.strokeStyle = c.fillStyle = foil(c, W, H); c.lineWidth = .7 * u;
+  const rect = d => c.strokeRect(d, d, W - 2 * d, H - 2 * d);
+  if (name === 'double') { rect(m); c.lineWidth = .25 * u; rect(m + 1.6 * u) }
+  if (name === 'stitch') { c.setLineDash([2.5 * u, 1.8 * u]); rect(m) }
+  if (name === 'dots') { for (let x = m; x <= W - m; x += (W - 2 * m) / 22) for (const y of [m, H - m]) { c.beginPath(); c.arc(x, y, .7 * u, 0, 7); c.fill() }
+    for (let y = m; y <= H - m; y += (H - 2 * m) / 30) for (const x of [m, W - m]) { c.beginPath(); c.arc(x, y, .7 * u, 0, 7); c.fill() } }
+  if (name === 'corners') for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) {
+    c.save(); c.translate(x, y); c.scale(sx * u, sy * u); c.lineWidth = .6; c.beginPath(); c.moveTo(0, 22); c.lineTo(0, 0); c.lineTo(22, 0); c.moveTo(3, 16); c.quadraticCurveTo(3, 3, 16, 3); c.moveTo(3, 9); c.arc(6, 9, 3, Math.PI, 0); c.stroke(); c.restore() }
+  c.restore();
+}
+
+const isLight = hex => [1, 3, 5].reduce((n, i, k) => n + parseInt(hex.slice(i, i + 2), 16) * [.3, .6, .1][k], 0) > 140;
+
+function wrap(c, text, max) {
+  return text.split('\n').flatMap(par => par.split(' ').reduce((lines, word) => {
+    const last = lines.length - 1, tryLine = lines[last] ? lines[last] + ' ' + word : word;
+    if (c.measureText(tryLine).width > max && lines[last]) lines.push(word); else lines[last] = tryLine;
+    return lines;
+  }, ['']));
+}
+
+// Draws one surface. Also records each item's box (in px) on the canvas for hit-testing.
+function drawSurface(canvas, s, { selected, fold } = {}) {
+  const c = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+  c.fillStyle = s.bg; c.fillRect(0, 0, W, H);
+  pattern(c, s.pattern, W, H);
+  const v = c.createRadialGradient(W * .4, H * .3, W * .1, W / 2, H / 2, H * .75);
+  v.addColorStop(0, '#ffffff14'); v.addColorStop(1, '#00000026'); c.fillStyle = v; c.fillRect(0, 0, W, H);
+  c.fillStyle = c.createPattern(grain, 'repeat'); c.fillRect(0, 0, W, H);
+  border(c, s.border, W, H);
+  canvas.boxes = s.items.map((it, i) => {
+    let w = it.s * W, h = w;
+    c.save(); c.translate(it.x * W, it.y * H); c.rotate(it.r * Math.PI / 180);
+    if (it.t === 'text') {
+      c.font = `${w}px "${it.font}"`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      const lines = wrap(c, it.text, W * .84), lh = w * 1.25;
+      h = lines.length * lh; w = Math.max(w, ...lines.map(l => c.measureText(l).width));
+      c.fillStyle = it.color === 'gold' ? foil(c, w, h, -w / 2, -h / 2, isLight(s.bg)) : it.color;
+      c.shadowColor = '#0005'; c.shadowBlur = W / 300; c.shadowOffsetY = W / 500;
+      lines.forEach((l, j) => c.fillText(l, 0, (j + .5) * lh - h / 2));
+    } else {
+      c.shadowColor = '#0006'; c.shadowBlur = W / 90; c.shadowOffsetY = W / 140;
+      c.drawImage(IMG[it.t], -w / 2, -h / 2, w, h);
+    }
+    if (i === selected) { c.shadowColor = 'transparent'; c.setLineDash([12, 8]); c.lineWidth = 4; c.strokeStyle = '#38c4ff'; c.strokeRect(-w / 2 - 6, -h / 2 - 6, w + 12, h + 12) }
+    c.restore();
+    return { w, h };
+  });
+  if (fold) { const x = fold === 'left' ? W : 0, g = c.createLinearGradient(x, 0, fold === 'left' ? W * .9 : W * .1, 0);
+    g.addColorStop(0, '#00000055'); g.addColorStop(1, '#0000'); c.fillStyle = g; c.fillRect(0, 0, W, H) }
+  return canvas;
+}
+
+function itemAt(canvas, items, u, v) {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i], a = -it.r * Math.PI / 180, b = canvas.boxes[i];
+    const dx = (u - it.x) * canvas.width, dy = (v - it.y) * canvas.height;
+    if (b && Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) <= b.w / 2 && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) <= b.h / 2) return i;
+  }
+  return -1;
+}
+
+const D = (t, x, y, s, r = 0) => ({ t, x, y, s, r });
+const T = (text, x, y, s, font = FONTS[0], color = 'gold', role) => ({ t: 'text', text, x, y, s, r: 0, font, color, role });
+const S = (bg, pattern, border, items = []) => ({ bg, pattern, border, items });
+const [SERIF, CAPS, SCRIPT] = FONTS;
+const MESSAGE = 'May your home be filled with warmth,\nyour table with laughter,\nand your heart with peace\nthis Christmas.';
+
+function make({ front, inL, inR, back, env, seal, ink }) {
+  return { name: 'My Christmas Card', seal: { color: seal, symbol: '❄' }, envColor: env[0], s: {
+    front, inL, inR, back,
+    envA: S(env[0], env[1], env[2], [T('To: Someone Dear', .5, .52, .075, SCRIPT, ink, 'recipient'), T('From: With Love', .28, .09, .038, SERIF, ink, 'sender'), D('stamp', .83, .12, .2, 4)]),
+    envB: S(env[0], env[1], env[2]) } };
+}
+const message = (ink, extra) => [T('Dearest friend,', .5, .22, .09, SCRIPT, ink), T(MESSAGE, .5, .45, .052, SERIF, ink), T('With love', .65, .68, .08, SCRIPT, ink), ...extra];
+const backItems = (ink, art) => [D(art, .5, .4, .28), T('Made with love\nfor you', .5, .63, .045, SERIF, ink), T('— signed, me', .5, .84, .06, SCRIPT, ink)];
+
+const TEMPLATES = {
+  'Evergreen Elegance': { swatch: '#123d2c', build: () => make({ env: ['#123d2c', 'damask', 'double'], seal: '#9c7a33', ink: '#f3e3b3',
+    front: S('#123d2c', 'damask', 'double', [D('wreath', .5, .4, .66), D('star', .5, .39, .16), T('MERRY\nCHRISTMAS', .5, .74, .085, CAPS), T('with every good wish', .5, .89, .065, SCRIPT)]),
+    inL: S('#f6f0e1', 'none', 'double', message('#123d2c', [D('holly', .5, .84, .22)])),
+    inR: S('#f6f0e1', 'none', 'double', [T('Season’s\nGreetings', .5, .17, .13, SCRIPT, '#123d2c'), D('tree', .5, .55, .62), D('gift', .28, .76, .24), D('gift', .73, .78, .2, 6), T('PEACE · JOY · LOVE', .5, .9, .05, CAPS)]),
+    back: S('#123d2c', 'damask', 'double', backItems('#f3e3b3', 'holly')) }) },
+  'Holly & Burgundy': { swatch: '#6e1f2b', build: () => make({ env: ['#6e1f2b', 'stripes', 'corners'], seal: '#1f5a3a', ink: '#fbf1dc',
+    front: S('#6e1f2b', 'stripes', 'corners', [D('holly', .2, .14, .4, -25), D('holly', .82, .87, .4, 155), D('ribbon', .5, .25, .46), T('Joy to\nthe World', .5, .54, .15, SCRIPT), T('CHRISTMAS 2026', .5, .74, .05, CAPS)]),
+    inL: S('#fbf4e6', 'none', 'corners', message('#6e1f2b', [D('candle', .25, .82, .24)])),
+    inR: S('#fbf4e6', 'none', 'corners', [D('lights', .5, .1, .95), T('Merry & Bright', .5, .27, .12, SCRIPT, '#6e1f2b'), D('santa', .5, .57, .55), D('bells', .24, .81, .26, -8), D('gift', .76, .82, .26)]),
+    back: S('#6e1f2b', 'stripes', 'corners', backItems('#fbf1dc', 'bells')) }) },
+  'Winter Wonderland': { swatch: '#2b557d', build: () => make({ env: ['#c9d8e6', 'snow', 'dots'], seal: '#3d6a93', ink: '#173552',
+    front: S('#2b557d', 'snow', 'none', [D('snowflake', .5, .2, .3), T('Let it Snow', .5, .42, .14, SCRIPT, '#ffffff'), D('globe', .5, .7, .56)]),
+    inL: S('#eaf2f8', 'none', 'dots', message('#173552', [D('snowflake', .2, .1, .14), D('snowflake', .8, .86, .2, 15)])),
+    inR: S('#8fb0cc', 'snow', 'dots', [T('A Winter’s\nWish', .5, .18, .12, SCRIPT, '#ffffff'), D('tree', .24, .66, .36), D('tree', .76, .62, .44), D('reindeer', .5, .72, .4)]),
+    back: S('#2b557d', 'snow', 'dots', backItems('#ffffff', 'snowflake')) }) },
+  'Golden Christmas': { swatch: '#efe4c4', build: () => make({ env: ['#efe4c4', 'stars', 'double'], seal: '#a8792a', ink: '#6a4b17',
+    front: S('#f7f0dc', 'none', 'corners', [T('NOËL', .5, .16, .19, CAPS), D('star', .5, .47, .6), D('star', .5, .47, .24, 36), T('a golden Christmas', .5, .76, .09, SCRIPT), T('· MMXXVI ·', .5, .88, .045, CAPS)]),
+    inL: S('#f7f0dc', 'stars', 'double', message('#6a4b17', [D('bells', .5, .84, .24)])),
+    inR: S('#f7f0dc', 'none', 'double', [T('Shine\nBright', .5, .2, .15, SCRIPT), D('wreath', .5, .58, .7), D('candle', .5, .57, .34), T('HAPPY NEW YEAR', .5, .89, .05, CAPS)]),
+    back: S('#f7f0dc', 'stars', 'corners', backItems('#6a4b17', 'star')) }) },
+  'Rustic Christmas': { swatch: '#b08a5e', build: () => make({ env: ['#b08a5e', 'fibres', 'stitch'], seal: '#7a2420', ink: '#33220f',
+    front: S('#b8936a', 'fibres', 'stitch', [T('Merry\nChristmas', .36, .2, .12, SCRIPT, '#33220f'), D('tree', .64, .65, .68), D('candle', .2, .77, .3), D('holly', .8, .1, .3, 20), T('FROM OUR HEARTH', .5, .91, .042, CAPS, '#33220f')]),
+    inL: S('#e9dcc2', 'fibres', 'stitch', message('#33220f', [D('holly', .2, .1, .22, -30)])),
+    inR: S('#e9dcc2', 'fibres', 'stitch', [D('holly', .2, .1, .3, -20), D('holly', .8, .1, .3, 20), T('Gather close', .5, .27, .12, SCRIPT, '#33220f'), D('wreath', .5, .6, .66), D('reindeer', .5, .6, .32)]),
+    back: S('#b8936a', 'fibres', 'stitch', backItems('#33220f', 'wreath')) }) },
+  'Magical Christmas': { swatch: '#0b1c45', build: () => make({ env: ['#14224a', 'stars', 'double'], seal: '#7a2420', ink: '#f7e9b8',
+    front: S('#0b1c45', 'night scene', 'none', [T('A Magical\nChristmas', .5, .15, .12, SCRIPT), D('reindeer', .26, .36, .15, -10), D('santa', .46, .33, .14, -8), D('tree', .12, .68, .2), D('tree', .27, .71, .14), D('tree', .84, .66, .24), D('tree', .7, .72, .13), D('tree', .5, .7, .44), D('lights', .5, .53, .5), D('gift', .36, .85, .14, -5), D('gift', .64, .86, .12, 7), D('globe', .83, .86, .2)]),
+    inL: S('#f4f1fa', 'snow', 'double', message('#14224a', [D('globe', .5, .85, .24)])),
+    inR: S('#0b1c45', 'night scene', 'none', [T('Believe', .5, .17, .2, SCRIPT), D('star', .5, .36, .1), D('tree', .2, .66, .3), D('santa', .52, .68, .34), D('reindeer', .8, .74, .28), D('gift', .3, .87, .18), D('gift', .68, .9, .14, 8)]),
+    back: S('#14224a', 'stars', 'double', backItems('#f7e9b8', 'globe')) }) }
+};
+
+// The physical models: a hinged card and an envelope, plus camera, lights and staged animation.
+const CW = 5, CH = 7, EW = 5.4, EH = 7.4, TH = .05;
+const STAGES = [{ flap: 0, slide: 0, out: 0, open: 0 }, { flap: 1, slide: 0, out: 0, open: 0 }, { flap: 1, slide: 1, out: 0, open: 0 }, { flap: 1, slide: 1, out: 1, open: 0 }, { flap: 1, slide: 1, out: 1, open: 1 }];
+
+function createScene(host) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  host.append(renderer.domElement);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, .1, 300);
+  const sun = new THREE.DirectionalLight(0xfff1dc, 1.7); sun.position.set(-6, 9, 14); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -.0004;
+  Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14 });
+  scene.add(sun, new THREE.HemisphereLight(0xfff8ee, 0x54403a, 1.9));
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.ShadowMaterial({ opacity: .28 }));
+  wall.position.z = -6; wall.receiveShadow = true; scene.add(wall);
+
+  const canvases = {}, textures = {};
+  for (const id of ['front', 'inL', 'inR', 'back', 'envA', 'envB']) {
+    const c = canvases[id] = document.createElement('canvas');
+    c.width = 1000; c.height = id.startsWith('env') ? Math.round(1000 * EH / EW) : 1400;
+    textures[id] = new THREE.CanvasTexture(c); textures[id].colorSpace = THREE.SRGBColorSpace; textures[id].anisotropy = 8;
+  }
+  const mat = o => new THREE.MeshStandardMaterial({ roughness: .82, ...o });
+  const edge = mat({ color: 0xefe8d6 }), paper = mat({ color: 0x123d2c }), lining = mat({ color: 0xd9c48a, roughness: .45, metalness: .35 });
+  const mesh = (geo, m, parent, data) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; Object.assign(o.userData, data); parent.add(o); return o };
+  const box = (w, h, d, front, back, parent, data) => mesh(new THREE.BoxGeometry(w, h, d), [edge, edge, edge, edge, front, back], parent, data);
+
+  // Card: fixed right panel (inside-right / back) and a left panel hinged at the spine (front / inside-left).
+  const rig = new THREE.Group(), card = new THREE.Group(), pivot = new THREE.Group(), env = new THREE.Group();
+  scene.add(rig); rig.add(card, env); card.add(pivot); pivot.position.z = TH / 2;
+  box(CW, CH, TH, mat({ map: textures.inR }), mat({ map: textures.back }), card, { faces: { 4: 'inR', 5: 'back' } }).position.x = CW / 2;
+  box(CW, CH, TH, mat({ map: textures.front }), mat({ map: textures.inL }), pivot, { faces: { 4: 'front', 5: 'inL' } }).position.set(CW / 2, 0, TH / 2);
+  mesh(new THREE.CylinderGeometry(TH * .7, TH * .7, CH, 12), edge, card).position.z = TH / 4;
+
+  // Envelope: address panel at the back, folded pocket in front, hinged flap carrying the wax seal.
+  const poly = (pts, offsetY = 0) => {
+    const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(...p)))), p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / EW + .5, (p.getY(i) + offsetY) / EH + .5);
+    return g;
+  };
+  const outside = mat({ map: textures.envB }), inner = mat({ color: lining.color, roughness: .45, metalness: .35, side: THREE.BackSide });
+  box(EW, EH, .02, lining, mat({ map: textures.envA }), env, { faces: { 5: 'envA' } }).position.z = -.12;
+  const pocket = poly([[-EW / 2, -EH / 2], [EW / 2, -EH / 2], [EW / 2, EH / 2], [0, EH / 2 - 3.2], [-EW / 2, EH / 2]]);
+  mesh(pocket, outside, env, { surface: 'envB' }).position.z = .12; mesh(pocket, inner, env).position.z = .119;
+  for (const [x, y] of [[-EW / 2, -EH / 2], [EW / 2, -EH / 2]]) { // fold creases
+    const crease = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y, .125), new THREE.Vector3(0, -.2, .125)]), new THREE.LineBasicMaterial({ color: 0, transparent: true, opacity: .25 }));
+    env.add(crease);
+  }
+  for (const x of [-EW / 2, EW / 2]) mesh(new THREE.BoxGeometry(.03, EH, .25), paper, env).position.x = x;
+  mesh(new THREE.BoxGeometry(EW, .03, .25), paper, env).position.y = -EH / 2;
+  const flap = new THREE.Group(); env.add(flap); flap.position.y = EH / 2;
+  const flapGeo = poly([[-EW / 2, 0], [EW / 2, 0], [.25, -3.4], [0, -3.5], [-.25, -3.4]], EH / 2);
+  mesh(flapGeo, outside, flap, { surface: 'envB' }); mesh(flapGeo, inner, flap).position.z = -.001;
+
+  const sealCanvas = document.createElement('canvas'); sealCanvas.width = sealCanvas.height = 256;
+  const sealTex = new THREE.CanvasTexture(sealCanvas); sealTex.colorSpace = THREE.SRGBColorSpace;
+  const wax = mat({ roughness: .32, metalness: .2 }), face = mat({ map: sealTex, bumpMap: sealTex, bumpScale: 3, roughness: .32, metalness: .2 });
+  const sealGeo = new THREE.CylinderGeometry(.68, .76, .16, 48), sp = sealGeo.attributes.position;
+  for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), z = sp.getZ(i), k = 1 + .05 * Math.sin(Math.atan2(z, x) * 7) + .03 * Math.sin(Math.atan2(z, x) * 11); sp.setX(i, x * k); sp.setZ(i, z * k) }
+  const seal = mesh(sealGeo, [wax, face, wax], flap); seal.rotation.x = Math.PI / 2; seal.position.set(0, -3.2, .09);
+
+  function setEnvelope({ envColor, seal }) {
+    paper.color.set(envColor); wax.color.set(seal.color);
+    const c = sealCanvas.getContext('2d');
+    c.fillStyle = seal.color; c.fillRect(0, 0, 256, 256);
+    c.lineWidth = 12; c.strokeStyle = '#0005'; c.beginPath(); c.arc(128, 128, 92, 0, 7); c.stroke();
+    c.font = '120px Cinzel, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#0007'; c.fillText(seal.symbol, 131, 136); c.fillStyle = '#ffffffaa'; c.fillText(seal.symbol, 127, 132);
+    sealTex.needsUpdate = true;
+  }
+
+  const state = { ...STAGES[0] }, view = { rx: 0, ry: 0, zoom: 1 };
+  let timeline, W = 1, H = 1;
+  const api = { renderer, canvases, textures, state, view, stage: 0, setEnvelope,
+    go(n, done) {
+      n = Math.max(0, Math.min(4, n));
+      timeline?.kill(); timeline = gsap.timeline({ onComplete: done });
+      const from = api.stage, dir = Math.sign(n - from);
+      for (let k = from + dir; dir && k !== n + dir; k += dir) timeline.to(state, { ...STAGES[k], duration: .75, ease: 'power2.inOut' });
+      if (!dir) timeline.to(state, { ...STAGES[n], duration: .4 });
+      api.stage = n;
+    },
+    // Returns what is under a screen point: { surface, u, v } for editable faces, {} for other parts, null for empty space.
+    pick(x, y) {
+      const r = renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2), camera);
+      const hit = ray.intersectObjects(env.visible ? [card, env] : [card]).find(h => h.object.isMesh);
+      if (!hit) return null;
+      const d = hit.object.userData, surface = d.surface || d.faces?.[hit.face.materialIndex];
+      return surface ? { surface, u: hit.uv.x, v: 1 - hit.uv.y } : {};
+    }
+  };
+  const resize = () => { W = host.clientWidth || 1; H = host.clientHeight || 1; renderer.setSize(W, H); camera.aspect = W / H; camera.updateProjectionMatrix() };
+  new ResizeObserver(resize).observe(host); resize();
+  const frame = () => {
+    const { flap: f, slide, out, open } = state, peek = slide * (1 - out);
+    pivot.rotation.y = -open * Math.PI * .955;
+    card.position.set(-CW / 2 * (1 - open), peek * 4.8, 0);
+    env.position.y = -out * 18; env.visible = out < .99;
+    flap.rotation.x = -f * Math.PI * 1.03; flap.position.z = .135 - f * .27;
+    rig.rotation.x += (view.rx - rig.rotation.x) * .15; rig.rotation.y += (view.ry - rig.rotation.y) * .15;
+    rig.position.y = -peek * 2.4;
+    const halfW = 3.1 + open * 2.2, halfH = 4.4 + peek * 2.4, t = Math.tan(camera.fov * Math.PI / 360);
+    camera.position.z += (Math.max(halfH / t, halfW / t / camera.aspect) * 1.08 / view.zoom - camera.position.z) * .12;
+    renderer.render(scene, camera);
+  };
+  api.run = on => renderer.setAnimationLoop(on ? frame : null); api.run(true);
+  return api;
+}
+
+// Exports, share links and email.
+const hi = (design, id, scale = 1.5) => {
+  const c = document.createElement('canvas'), env = id.startsWith('env');
+  c.width = 1000 * scale; c.height = (env ? Math.round(1000 * EH / EW) : 1400) * scale;
+  drawSurface(c, design.s[id]);
+  if (id === 'envB') drawFolds(c, design.seal);
+  return c;
+};
+function drawFolds(c, seal) {
+  const x = c.getContext('2d'), W = c.width, H = c.height, k = W / EW;
+  x.strokeStyle = '#0006'; x.lineWidth = 3; x.beginPath();
+  x.moveTo(0, H); x.lineTo(W / 2, H / 2); x.lineTo(W, H); x.moveTo(0, 0); x.lineTo(W / 2, 3.5 * k); x.lineTo(W, 0); x.stroke();
+  x.fillStyle = seal.color; x.beginPath(); x.arc(W / 2, 3.2 * k, .72 * k, 0, 7); x.fill();
+  x.fillStyle = '#fff9'; x.font = `${.75 * k}px Cinzel, serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(seal.symbol, W / 2, 3.2 * k);
+}
+const spread = (a, b) => { const c = document.createElement('canvas'); c.width = a.width + b.width; c.height = a.height;
+  const x = c.getContext('2d'); x.drawImage(a, 0, 0); x.drawImage(b, a.width, 0); return c };
+const blob = canvas => new Promise(r => canvas.toBlob(r, 'image/png'));
+function save(data, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+const IMAGES = {
+  front: d => hi(d, 'front'), inside: d => spread(hi(d, 'inL'), hi(d, 'inR')), back: d => hi(d, 'back'),
+  envelope: d => spread(hi(d, 'envA'), hi(d, 'envB'))
+};
+
+// Two landscape sheets holding a 10×7 in spread (folds to 5×7). Print double-sided, flip on the short edge.
+function makePdf(design, paper) {
+  const pdf = new jspdf.jsPDF({ orientation: 'landscape', unit: 'in', format: paper });
+  const PW = pdf.internal.pageSize.getWidth(), PH = pdf.internal.pageSize.getHeight(), x = (PW - 10) / 2, y = (PH - 7) / 2;
+  [['back', 'front', 'OUTSIDE: back | front'], ['inL', 'inR', 'INSIDE: left | right']].forEach(([l, r, label], page) => {
+    if (page) pdf.addPage(paper, 'landscape');
+    pdf.addImage(hi(design, l).toDataURL('image/jpeg', .92), 'JPEG', x, y, 5, 7);
+    pdf.addImage(hi(design, r).toDataURL('image/jpeg', .92), 'JPEG', x + 5, y, 5, 7);
+    pdf.setLineWidth(.005); pdf.setDrawColor(90);
+    for (const cx of [x, x + 10]) { pdf.line(cx, y - .35, cx, y - .08); pdf.line(cx, y + 7.08, cx, y + 7.35) }
+    for (const cy of [y, y + 7]) { pdf.line(x - .35, cy, x - .08, cy); pdf.line(x + 10.08, cy, x + 10.35, cy) }
+    pdf.setLineDashPattern([.06, .05], 0); pdf.line(x + 5, y - .4, x + 5, y - .05); pdf.line(x + 5, y + 7.05, x + 5, y + 7.4); pdf.setLineDashPattern([], 0);
+    pdf.setFontSize(8); pdf.setTextColor(90);
+    pdf.text(`${label} · trim at solid marks, fold at dashed marks · print at 100%, flip on short edge`, PW / 2, PH - .12, { align: 'center' });
+  });
+  return pdf.output('blob');
+}
+
+async function makeZip(design, paper) {
+  const zip = new JSZip();
+  for (const [name, make] of Object.entries(IMAGES)) zip.file(name + '.png', await blob(make(design)));
+  zip.file(`card-${paper}.pdf`, makePdf(design, paper)); zip.file('design.json', JSON.stringify(design));
+  return zip.generateAsync({ type: 'blob' });
+}
+
+// ---- Sharing ----
+const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const pipe = async (data, stream) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(stream)).arrayBuffer());
+const firestore = id => { const { projectId, apiKey } = CONFIG.firebase;
+  return `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/cards${id ? '/' + encodeURIComponent(id) : ''}?key=${apiKey}` };
+
+async function shareLink(design) {
+  const base = CONFIG.publicUrl || location.href.split('#')[0], json = JSON.stringify(design);
+  if (!CONFIG.firebase.projectId) return base + '#v=' + b64(await pipe(json, new CompressionStream('deflate-raw')));
+  const res = await fetch(firestore(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { d: { stringValue: json } } }) });
+  if (!res.ok) throw new Error('Could not save the card (' + res.status + ')');
+  return base + '#c=' + (await res.json()).name.split('/').pop();
+}
+
+async function loadShared(hash) {
+  const [kind, value] = hash.slice(1).split('=');
+  let json;
+  if (kind === 'v') json = new TextDecoder().decode(await pipe(unb64(value), new DecompressionStream('deflate-raw')));
+  else {
+    const res = await fetch(firestore(value)); if (!res.ok) throw new Error('Card not found');
+    json = (await res.json()).fields.d.stringValue;
+  }
+  return sanitize(JSON.parse(json));
+}
+
+// Shared designs are untrusted input: keep only known item types, fonts and colours.
+function sanitize(d) {
+  const col = c => /^#[0-9a-f]{6}$/i.test(c) ? c : '#123d2c', num = n => Number.isFinite(n) ? n : .5;
+  const s = {};
+  for (const id of ['front', 'inL', 'inR', 'back', 'envA', 'envB']) {
+    const f = d.s[id];
+    s[id] = { bg: col(f.bg), pattern: PATTERNS.includes(f.pattern) ? f.pattern : 'none', border: BORDERS.includes(f.border) ? f.border : 'none',
+      items: f.items.slice(0, 80).filter(i => i.t === 'text' || Object.hasOwn(DECOR, i.t)).map(i => ({ t: i.t, x: num(i.x), y: num(i.y), s: Math.min(1.5, num(i.s)), r: num(i.r),
+        ...(i.t === 'text' && { text: String(i.text).slice(0, 600), font: FONTS.includes(i.font) ? i.font : FONTS[0], color: i.color === 'gold' ? 'gold' : col(i.color), role: i.role }) })) };
+  }
+  return { name: String(d.name).slice(0, 80), envColor: col(d.envColor), seal: { color: col(d.seal.color), symbol: String(d.seal.symbol).slice(0, 2) }, s };
+}
+
+async function sendEmail({ to, subject, message, link }) {
+  const { serviceId, templateId, publicKey } = CONFIG.emailjs;
+  const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ service_id: serviceId, template_id: templateId, user_id: publicKey, template_params: { to_email: to, subject, message, link } }) });
+  if (!res.ok) throw new Error('Email service refused: ' + await res.text());
+}
+
+(async () => {
+const SOURCE = document.documentElement.outerHTML, SINGLE = !document.querySelector('script[src$="js/app.js"]');
+const $ = q => document.querySelector(q);
+let toastTimer;
+const toast = (msg, ms = 2600) => { $('#toast').textContent = msg; clearTimeout(toastTimer); if (ms) toastTimer = setTimeout(() => $('#toast').textContent = '', ms) };
+addEventListener('error', e => toast('Something went wrong: ' + e.message, 6000));
+addEventListener('unhandledrejection', e => toast(e.reason?.message || String(e.reason), 6000));
+if (!window.THREE || !window.gsap) return toast('Could not load the 3D libraries. Check your connection and reload.', 0);
+
+await loadArt();
+await Promise.all(FONTS.map(f => document.fonts.load(`40px "${f}"`))).catch(() => toast('Fonts unavailable, using fallbacks'));
+let scene;
+try { scene = createScene($('#view')) } catch (e) { console.warn(e); return toast('This browser cannot run WebGL, which the 3D card needs.', 0) }
+
+const store = { get: () => { try { return JSON.parse(localStorage.evergreen) } catch { return null } }, set: v => { try { localStorage.evergreen = v } catch {} } };
+let viewer = !!window.CARD || /^#[vc]=/.test(location.hash), design;
+if (viewer) { try { design = window.CARD ? sanitize(window.CARD) : await loadShared(location.hash) } catch { return toast('This card link is broken or has expired.', 0) } }
+else { try { design = sanitize(store.get()) } catch { design = TEMPLATES['Evergreen Elegance'].build() } }
+
+let side = 'front', sel = -1, tab = 'templates', history = [JSON.stringify(design)], at = 0;
+const SIDES = { front: ['Front cover', 3, 0], inL: ['Inside left', 4, 0], inR: ['Inside right', 4, 0], back: ['Back cover', 3, Math.PI], envA: ['Envelope · address', 0, Math.PI], envB: ['Envelope · seal side', 0, 0] };
+const surf = () => design.s[side], item = () => surf().items[sel];
+
+function paint(ids = Object.keys(SIDES)) {
+  for (const id of ids) {
+    drawSurface(scene.canvases[id], design.s[id], { selected: !viewer && id === side ? sel : -1, fold: id === 'inL' ? 'left' : id === 'inR' ? 'right' : null });
+    scene.textures[id].needsUpdate = true;
+  }
+  scene.setEnvelope(design);
+}
+function commit() {
+  const now = JSON.stringify(design);
+  if (now !== history[at]) { history = [...history.slice(Math.max(0, at - 59), at + 1), now]; at = history.length - 1; store.set(now) }
+  buttons();
+}
+function travel(step) {
+  if (!history[at + step]) return;
+  design = JSON.parse(history[at += step]); sel = -1; store.set(history[at]); $('#name').value = design.name; paint(); panels(); buttons();
+}
+function buttons() {
+  $('[data-a=undo]').disabled = !at; $('[data-a=redo]').disabled = at === history.length - 1;
+  $('#next').textContent = ['Open envelope', 'Slide card out', 'Take out card', 'Open card', 'Close card'][scene.stage];
+  $('[data-a=back]').disabled = !scene.stage;
+}
+function go(n) { scene.go(n); buttons() }
+function choose(id, move = true) {
+  const old = side; side = id; sel = -1; paint([old, id]);
+  if (move) { const [, stage, ry] = SIDES[id]; go(stage); Object.assign(scene.view, { rx: 0, ry }) }
+  panels();
+}
+function add(t, x = .5, y = .5) {
+  surf().items.push(t === 'text' ? T('Your words here', x, y, .08, SCRIPT, side.startsWith('env') ? '#f3e3b3' : 'gold') : D(t, x, y, .3));
+  sel = surf().items.length - 1; paint([side]); panels(); commit();
+}
+
+const options = (list, v) => list.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('');
+const slider = (k, label, v, min, max, step) => `<label>${label}<input type="range" data-k="${k}" value="${v}" min="${min}" max="${max}" step="${step}"></label>`;
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+function panels() {
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  const role = r => design.s.envA.items.find(i => i.role === r)?.text ?? '';
+  $('#pane').innerHTML = {
+    templates: () => `<div class="list">${Object.entries(TEMPLATES).map(([n, t]) => `<button data-tpl="${n}"><i class="swatch" style="background:${t.swatch}"></i>${n}</button>`).join('')}</div>`,
+    sides: () => `<div class="list">${Object.entries(SIDES).map(([id, [n]]) => `<button data-side="${id}" class="${id === side ? 'on' : ''}">${n}</button>`).join('')}</div>`,
+    decor: () => `<p>Click to add to <b>${SIDES[side][0]}</b>, or drag onto the card.</p><div class="grid">${Object.entries(DECOR).map(([k, [n, s]]) => `<button data-add="${k}" draggable="true"><img src="${uri(s)}" alt="">${n}</button>`).join('')}</div>`,
+    envelope: () => `<div class="row"><button data-side="envA">Address side</button><button data-side="envB">Seal side</button></div>
+      <label>Recipient<input data-k="recipient" value="${esc(role('recipient'))}"></label><label>Sender<input data-k="sender" value="${esc(role('sender'))}"></label>
+      <label>Envelope colour <input type="color" data-k="envColor" value="${design.envColor}"></label>
+      <label>Pattern<select data-k="envPattern">${options(PATTERNS, design.s.envA.pattern)}</select></label>
+      <label>Border<select data-k="envBorder">${options(BORDERS, design.s.envA.border)}</select></label>
+      <label>Wax colour <input type="color" data-k="sealColor" value="${design.seal.color}"></label>
+      <label>Seal symbol<select data-k="symbol">${options(['❄', '★', '♥', '✿', '❦', '♛', 'E'], design.seal.symbol)}</select></label>
+      <div class="row"><button data-add="stamp">Add stamp</button></div>`
+  }[tab]();
+
+  const s = surf(), it = item();
+  $('#props').innerHTML = `<h4>${SIDES[side][0]}</h4><label>Background <input type="color" data-k="bg" value="${s.bg}"></label>
+    <label>Pattern<select data-k="pattern">${options(PATTERNS, s.pattern)}</select></label><label>Border<select data-k="border">${options(BORDERS, s.border)}</select></label>
+    <button data-add="text">+ Add text</button>` + (it ? `<h4>Selected ${it.t === 'text' ? 'text' : DECOR[it.t][0]}</h4>` +
+    (it.t === 'text' ? `<textarea rows="3" data-k="text">${esc(it.text)}</textarea><label>Font<select data-k="font">${options(FONTS, it.font)}</select></label>
+      <label>Colour <input type="color" data-k="color" value="${it.color === 'gold' ? '#d4b777' : it.color}"></label><button data-a="gold">Gold foil</button>` : '') +
+    slider('s', 'Size', it.s, .02, 1.2, .005) + slider('r', 'Rotation', it.r, -180, 180, 1) + slider('x', 'Horizontal', it.x, 0, 1, .005) + slider('y', 'Vertical', it.y, 0, 1, .005) +
+    `<div class="row"><button data-a="dup">Duplicate</button><button data-a="del">Delete</button><button data-a="up">Forward</button><button data-a="down">Backward</button></div>` : '') +
+    `<h4>Layers (top first)</h4><div class="list">${s.items.map((l, i) => `<button data-layer="${i}" class="${i === sel ? 'on' : ''}">${l.t === 'text' ? '“' + esc(l.text.slice(0, 22)) + '”' : DECOR[l.t][0]}</button>`).reverse().join('') || 'Empty'}</div>`;
+}
+
+function edit(k, v) {
+  const env = ['envA', 'envB'];
+  if (k === 'recipient' || k === 'sender') {
+    let t = design.s.envA.items.find(i => i.role === k);
+    if (!t) design.s.envA.items.push(t = T('', .5, k === 'sender' ? .09 : .52, .05, SERIF, 'gold', k));
+    t.text = v;
+  }
+  else if (k === 'envColor') { design.envColor = v; env.forEach(id => design.s[id].bg = v) }
+  else if (k === 'envPattern' || k === 'envBorder') env.forEach(id => design.s[id][k === 'envPattern' ? 'pattern' : 'border'] = v);
+  else if (k === 'sealColor' || k === 'symbol') design.seal[k === 'symbol' ? 'symbol' : 'color'] = v;
+  else if (['bg', 'pattern', 'border'].includes(k)) surf()[k] = v;
+  else item()[k] = ['s', 'r', 'x', 'y'].includes(k) ? +v : v;
+  paint(/^(env|seal|symbol|recipient|sender)/.test(k) ? env : [side]);
+}
+
+// ---- Dialogs ----
+function modal(html) { $('#dlg').innerHTML = html + '<div class="row"><button data-a="close">Close</button></div>'; $('#dlg').open || $('#dlg').showModal() }
+const downloadDialog = () => modal(`<h4>Download</h4><div class="list">${Object.keys(IMAGES).map(k => `<button data-dl="${k}">${k} (PNG)</button>`).join('')}
+  <label>Paper<select id="paper"><option value="letter">US Letter</option><option value="a4" selected>A4</option></select></label>
+  <button data-dl="pdf">Printable card (PDF)</button><button data-dl="zip">Complete package (ZIP)</button></div>`);
+async function download(kind) {
+  toast('Preparing…', 0); await new Promise(r => setTimeout(r, 30));
+  const paper = $('#paper').value, slug = design.name.replace(/[^\p{L}\p{N}]+/gu, '-') || 'card';
+  scene.run(false); // the 3D loop would starve PNG/ZIP encoding
+  try {
+    if (kind === 'pdf') save(makePdf(design, paper), `${slug}.pdf`);
+    else if (kind === 'zip') save(await makeZip(design, paper), `${slug}.zip`);
+    else save(await blob(IMAGES[kind](design)), `${slug}-${kind}.png`);
+    toast('Download ready');
+  } finally { scene.run(true) }
+}
+// A copy of this page with the card inside: the recipient just opens the file. "<" is escaped so card text cannot end the script.
+function cardFile() {
+  const data = `<script>window.CARD = ${JSON.stringify(design).replace(/</g, '\\u003c')}<\/script>`;
+  save(new Blob(['<!doctype html>' + SOURCE.replace('<head>', () => '<head><meta charset="utf-8">' + data)], { type: 'text/html' }), 'Christmas-card.html');
+  toast('Saved Christmas-card.html. Attach it to an email or chat.', 5000);
+}
+let local;
+async function shareDialog() {
+  toast('Creating link…', 0);
+  const link = await shareLink(design); toast('');
+  local = !CONFIG.publicUrl && !/^https?:\/\/(?!localhost|127\.)/.test(link);
+  const auto = !local && !!CONFIG.emailjs.serviceId;
+  const file = SINGLE ? '<button data-a="cardfile" class="gold">Download card file</button>' : '';
+  modal(`<h4>Share this card</h4><img src="${hi(design, 'front', .4).toDataURL()}" alt="Card preview">
+    ${local ? `<p>⚠ This studio is running from your computer, so a link would not open for anyone else. ${SINGLE ? 'Send the card as a file instead, or' : 'Use evergreen.html to send a card file, or'} put the studio online to get links.</p>${file}`
+      : `<label>Interactive link<input id="link" readonly value="${link}"></label><div class="row"><button data-a="copy">Copy link</button>${file}</div>`}
+    <h4>Email</h4><label>Recipient<input id="to" type="email"></label><label>Subject<input id="subject" value="A Christmas card for you"></label>
+    <label>Message<textarea id="msg" rows="3">${local ? 'I made you a card. Download the attached file and open it in your web browser.' : 'I made you a card. Open it here:'}</textarea></label>
+    <div class="row">${auto ? '<button data-a="email" class="gold">Send email</button>' : '<button data-a="gmail">Write in Gmail</button><button data-a="email">Use my email app</button>'}</div>
+    ${auto ? '' : `<p>A draft opens and you press Send.${local ? ' Attach the card file yourself; it cannot be attached automatically.' : ''}</p>`}`);
+}
+function email(gmail) {
+  const to = $('#to'), subject = $('#subject').value, message = $('#msg').value, link = local ? '' : $('#link').value;
+  if (!to.value || !to.checkValidity()) { to.style.borderColor = 'red'; to.focus(); return toast('Enter the recipient’s email address') }
+  const q = encodeURIComponent, body = q(message + (link && '\n\n' + link));
+  if (gmail) return open(`https://mail.google.com/mail/?view=cm&fs=1&to=${q(to.value)}&su=${q(subject)}&body=${body}`, '_blank', 'noopener');
+  if (!local && CONFIG.emailjs.serviceId) return sendEmail({ to: to.value, subject, message, link }).then(() => { $('#dlg').close(); toast('Email sent') });
+  location.href = `mailto:${q(to.value)}?subject=${q(subject)}&body=${body}`;
+}
+
+// ---- Actions ----
+const reorder = d => { const a = surf().items, j = sel + d; if (a[j]) [a[sel], a[j]] = [a[j], a[sel]], sel = j };
+const changed = fn => () => { fn(); paint([side]); panels(); commit() };
+const ACTIONS = {
+  undo: () => travel(-1), redo: () => travel(1), download: downloadDialog, share: shareDialog, email: () => email(), gmail: () => email(true), cardfile: cardFile, close: () => $('#dlg').close(),
+  copy: () => navigator.clipboard.writeText($('#link').value).then(() => toast('Link copied'), () => { $('#link').select(); toast('Press Ctrl/Cmd+C to copy') }),
+  preview: () => { const on = document.body.classList.toggle('preview'); sel = -1; paint(); go(on ? 0 : SIDES[side][1]); scene.view.ry = 0;
+    $('#hint').textContent = on ? 'Press Esc to return to the editor · tap to open' : 'Drag to rotate · scroll or pinch to zoom · drag an item to move it' },
+  next: () => go(scene.stage === 4 ? 3 : scene.stage + 1), back: () => go(scene.stage - 1),
+  flip: () => scene.view.ry += Math.PI, zoomin: () => zoom(1.2), zoomout: () => zoom(1 / 1.2), reset: () => Object.assign(scene.view, { rx: 0, ry: 0, zoom: 1 }),
+  dup: changed(() => { const c = { ...item(), x: item().x + .05, y: item().y + .04 }; delete c.role; surf().items.push(c); sel = surf().items.length - 1 }),
+  del: changed(() => { surf().items.splice(sel, 1); sel = -1 }), up: changed(() => reorder(1)), down: changed(() => reorder(-1)), gold: changed(() => item().color = 'gold')
+};
+const zoom = f => scene.view.zoom = Math.max(.5, Math.min(3, scene.view.zoom * f));
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.a) ACTIONS[d.a]();
+  else if (d.tab) { tab = d.tab; if (tab === 'envelope' && !side.startsWith('env')) choose('envA'); else panels() }
+  else if (d.side) choose(d.side);
+  else if (d.add) { if (d.add === 'stamp') choose('envA'); add(d.add, d.add === 'stamp' ? .8 : .5, d.add === 'stamp' ? .15 : .5) }
+  else if (d.tpl) { const old = design; design = TEMPLATES[d.tpl].build(); design.name = old.name;
+    for (const i of design.s.envA.items) if (i.role) i.text = old.s.envA.items.find(o => o.role === i.role)?.text ?? i.text;
+    sel = -1; paint(); panels(); commit(); toast(d.tpl + ' applied · Undo restores your previous card') }
+  else if (d.layer) { sel = +d.layer; paint([side]); panels() }
+  else if (d.dl) download(d.dl);
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'name') design.name = e.target.value;
+  else if (e.target.dataset.k) edit(e.target.dataset.k, e.target.value);
+});
+document.addEventListener('change', e => { if (e.target.id === 'name' || e.target.dataset.k) { commit(); panels() } });
+addEventListener('keydown', e => {
+  if (viewer || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'Escape' && document.body.classList.contains('preview')) ACTIONS.preview();
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); travel(e.shiftKey ? 1 : -1) }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && item()) ACTIONS.del();
+});
+
+// ---- Pointer: drag items, rotate, pinch-zoom, tap to open ----
+const canvas = scene.renderer.domElement, pointers = new Map();
+let drag = null;
+const studio = () => !viewer && !document.body.classList.contains('preview');
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, e);
+  if (pointers.size > 1) { drag = null; return }
+  const hit = scene.pick(e.clientX, e.clientY);
+  drag = { x: e.clientX, y: e.clientY, moved: 0, hit };
+  if (studio() && hit?.surface) {
+    const i = itemAt(scene.canvases[hit.surface], design.s[hit.surface].items, hit.u, hit.v);
+    if (i >= 0) { if (hit.surface !== side) choose(hit.surface, false); sel = i; drag.item = { dx: item().x - hit.u, dy: item().y - hit.v }; paint([side]); panels() }
+    else if (sel >= 0) { sel = -1; drag.deselected = true; paint([side]); panels() }
+  }
+});
+canvas.addEventListener('pointermove', e => {
+  const prev = pointers.get(e.pointerId); if (!prev) return;
+  if (pointers.size === 2) {
+    const other = [...pointers].find(([id]) => id !== e.pointerId)[1], dist = p => Math.hypot(p.clientX - other.clientX, p.clientY - other.clientY);
+    zoom(dist(e) / (dist(prev) || 1));
+  }
+  pointers.set(e.pointerId, e);
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved += Math.hypot(dx, dy); drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.item) {
+    const hit = scene.pick(e.clientX, e.clientY);
+    if (hit?.surface === side && drag.moved > 4) { item().x = hit.u + drag.item.dx; item().y = hit.v + drag.item.dy; paint([side]) }
+  } else { scene.view.ry += dx * .009; scene.view.rx = Math.max(-1.1, Math.min(1.1, scene.view.rx + dy * .007)) }
+});
+const release = e => {
+  pointers.delete(e.pointerId);
+  if (!drag) return;
+  if (drag.item) { commit(); panels() }
+  else if (e.type === 'pointerup' && drag.moved < 6 && drag.hit && !drag.deselected) {
+    const onCard = ['front', 'inL', 'inR', 'back'].includes(drag.hit.surface);
+    if (!studio() || scene.stage < 3 && !onCard) ACTIONS.next();
+    else if (drag.hit.surface && drag.hit.surface !== side) choose(drag.hit.surface, false);
+  }
+  drag = null;
+};
+canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .001)) }, { passive: false });
+document.addEventListener('dragstart', e => { const k = e.target.closest?.('[data-add]')?.dataset.add; if (k) e.dataTransfer.setData('text/plain', k) });
+canvas.addEventListener('dragover', e => e.preventDefault());
+canvas.addEventListener('drop', e => {
+  e.preventDefault();
+  const k = e.dataTransfer.getData('text/plain'), hit = scene.pick(e.clientX, e.clientY);
+  if (!Object.hasOwn(DECOR, k)) return;
+  if (!hit?.surface) return toast('Drop it onto the card or envelope');
+  choose(hit.surface, false); add(k, hit.u, hit.v);
+});
+
+$('#name').value = design.name;
+addEventListener('hashchange', () => location.reload());
+paint(); panels(); toast('');
+if (viewer) { document.body.classList.add('viewer'); $('#hint').textContent = 'A card for you. Tap the envelope to open it · drag to turn it over'; document.title = 'A Christmas card for you' }
+else choose('front');
+buttons();
+window.studio = { scene, get design() { return design } }; // handle for debugging and tests
+})();
+</script>
+</body></html>
